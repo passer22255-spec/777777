@@ -4,7 +4,7 @@
 import { getStore } from "@netlify/blobs";
 import crypto from "node:crypto";
 
-const ADMIN_HASH_DEFAULT = "a607e082938dd63b1a03e9a03a2995f9fba257c3556c52b63d402aa392a2b6ee";
+const ADMIN_HASH_DEFAULT = "a0549ccf267eaac59901f341b8e7cbdba177c41218e99df0b3c4e779f3436b10";
 const env = (n) => (globalThis.Netlify && Netlify.env && Netlify.env.get(n)) || process.env[n] || "";
 const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
 const norm = (k) => String(k || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
