@@ -699,10 +699,8 @@ nav{
 
   <!-- TAB 2: ขยับรถ/ตัวละคร X Y Z -->
   <div id="pMove" class="pane">
-    <div class="sec-title">โมเดลในฉาก — แตะชื่อเพื่อเลือกตัวที่จะขยับ · 👁 ซ่อน/แสดง · ✕ ลบ</div>
-    <div id="mdlList"></div>
-    <label class="ok-btn" style="flex-basis:100%;min-height:46px;font-weight:700">+ เพิ่มโมเดลอีกตัว (.dff + .txd เลือกได้หลายไฟล์)<input id="fAddModels" type="file" accept="*/*" multiple></label>
-    <div class="pill-group" style="display:none">
+    <div class="sec-title">เลือกวัตถุที่ต้องการขยับ</div>
+    <div class="pill-group">
       <button id="mTargetCar" class="active">ขยับ: รถ</button>
       <button id="mTargetPed">ขยับ: ตัวละคร</button>
     </div>
@@ -826,7 +824,7 @@ nav{
     <button id="bSavePose" class="pri">บันทึกท่าเก็บไว้ในเครื่อง</button>
     <select id="savedPosesSel"><option value="">— ท่าที่บันทึกไว้ —</option></select>
     <button id="bDelPose">ลบท่าที่เลือก</button>
-    <button id="bExportIfp" class="pri">ส่งออก .ifp (ครบทุกท่า)</button>
+    <button id="bExportIfp" class="pri">ส่งออกเป็น bikes.ifp</button>
     <button id="bExportPose">ส่งออกท่า (.json)</button>
     <label style="flex-basis:100%">นำเข้าไฟล์ท่า (.json)<input id="fImportPose" type="file" accept=".json,application/json"></label>
   </div>
@@ -1046,104 +1044,6 @@ nav{
   </div>
 </div>
 
-<script>
-/* ===== แถบ % ตอนอัปโหลด/อ่านไฟล์ (ครอบทุกปุ่มเลือกไฟล์) =====
-   อ่านไฟล์แบบสตรีมทีละก้อนเพื่อนับไบต์จริง → ขึ้น % ตรงกับที่อ่านแล้ว
-   อ่านครบแล้วขึ้น "กำลังประมวลผล…" จนแอปทำเสร็จ */
-(function(){
-  if(window.__UP)return;
-  const SHOW_MIN=200*1024, YIELD_MIN=1024*1024, IDLE_MS=900;
-  const IMG=/\.(png|jpe?g|webp|gif|bmp)$/i;
-  const UP=window.__UP={reads:new Map(),n:0,done:0,doneFiles:0,expected:0,expFiles:0,t0:0,idle:0,raf:0,proc:false,el:null};
-  function mb(b){return b>=1048576?(b/1048576).toFixed(b>=10485760?0:1)+' MB':Math.max(1,Math.round(b/1024))+' KB';}
-  function build(){
-    if(UP.el)return UP.el;
-    const st=document.createElement('style');
-    st.textContent='#upBox{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 12px);transform:translateX(-50%);width:min(92vw,420px);z-index:2147483000;background:#14171f;border:1px solid #ffb02e;border-radius:14px;padding:11px 14px 12px;box-shadow:0 8px 28px rgba(0,0,0,.55);color:#fff;font-family:system-ui,-apple-system,"Noto Sans Thai",sans-serif;pointer-events:none;display:none}'
-     +'#upBox .t{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:14px;font-weight:700}'
-     +'#upBox .p{font-size:20px;font-weight:800;color:#ffb02e;font-variant-numeric:tabular-nums}'
-     +'#upBox .bar{height:10px;border-radius:6px;background:#2a2f3c;overflow:hidden;margin:8px 0 6px}'
-     +'#upBox .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff8a00,#ffd23a);border-radius:6px;transition:width .12s linear}'
-     +'#upBox.proc .bar i{width:100%!important;background:repeating-linear-gradient(45deg,#ff8a00 0 12px,#ffd23a 12px 24px);background-size:34px 34px;animation:upMove .8s linear infinite}'
-     +'@keyframes upMove{to{background-position:34px 0}}'
-     +'#upBox .s{font-size:11.5px;color:#aab4c6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}';
-    document.head.appendChild(st);
-    const d=document.createElement('div');d.id='upBox';
-    d.innerHTML='<div class="t"><span id="upTitle">กำลังอัปโหลดไฟล์</span><span class="p" id="upPct">0%</span></div><div class="bar"><i id="upBar"></i></div><div class="s" id="upSub"></div>';
-    document.body.appendChild(d);UP.el=d;return d;
-  }
-  function stats(){
-    let loaded=UP.done,size=UP.done,names=[],files=UP.doneFiles+UP.reads.size;
-    UP.reads.forEach(r=>{loaded+=r.loaded;size+=r.size;names.push(r.name);});
-    const total=Math.max(UP.expected,size);
-    return {loaded,total,names,files:Math.max(UP.expFiles,files)};
-  }
-  function render(){
-    UP.raf=0;
-    const s=stats();
-    if(!UP.proc&&s.total<SHOW_MIN&&performance.now()-UP.t0<500)return;
-    const d=build();d.style.display='block';
-    const pct=s.total?Math.min(100,Math.floor(s.loaded*100/s.total)):0;
-    document.getElementById('upPct').textContent=UP.proc?'100%':pct+'%';
-    document.getElementById('upBar').style.width=pct+'%';
-    d.classList.toggle('proc',UP.proc);
-    document.getElementById('upTitle').textContent=UP.proc?'อ่านไฟล์ครบแล้ว กำลังประมวลผล…':'กำลังอัปโหลดไฟล์';
-    const nm=s.names.length?s.names[s.names.length-1]:'';
-    document.getElementById('upSub').textContent=(nm?nm+' · ':'')+mb(s.loaded)+' / '+mb(s.total)+(s.files>1?' · ไฟล์ '+Math.min(s.files,UP.doneFiles+(UP.reads.size?1:0))+'/'+s.files:'');
-  }
-  function sched(){if(!UP.raf)UP.raf=requestAnimationFrame(render);}
-  function finish(){
-    clearTimeout(UP.idle);UP.idle=0;
-    if(UP.el)UP.el.style.display='none';
-    UP.done=0;UP.doneFiles=0;UP.expected=0;UP.expFiles=0;UP.proc=false;UP.t0=0;
-  }
-  function after(){
-    if(UP.reads.size)return;
-    UP.proc=true;sched();
-    clearTimeout(UP.idle);UP.idle=setTimeout(finish,IDLE_MS); /* ตัวจับเวลาจะทำงานหลังโมเดลประมวลผลเสร็จ (ประมวลผลบล็อกหน้าจออยู่) */
-  }
-  async function track(blob,orig){
-    if(!UP.reads.size&&!UP.proc&&!UP.expected)UP.t0=performance.now();
-    if(!UP.t0)UP.t0=performance.now();
-    clearTimeout(UP.idle);UP.proc=false;
-    const id=++UP.n,rec={size:blob.size,loaded:0,name:blob.name||'ไฟล์'};
-    UP.reads.set(id,rec);sched();
-    try{
-      const out=new Uint8Array(blob.size),rd=blob.stream().getReader();let off=0;
-      for(;;){const r=await rd.read();if(r.done)break;
-        if(off+r.value.length>out.length)throw new Error('size');
-        out.set(r.value,off);off+=r.value.length;rec.loaded=off;sched();}
-      rec.loaded=rec.size;
-      const buf=off===out.length?out.buffer:out.buffer.slice(0,off);
-      UP.reads.delete(id);UP.done+=rec.size;UP.doneFiles++;
-      if(!UP.reads.size&&rec.size>=YIELD_MIN){UP.proc=true;render();await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,0)));}
-      after();
-      return buf;
-    }catch(e){
-      UP.reads.delete(id);after();
-      return orig.call(blob);
-    }
-  }
-  const _ab=Blob.prototype.arrayBuffer;
-  Blob.prototype.arrayBuffer=function(){
-    const b=this;
-    if(!(b instanceof File)||!b.size||typeof b.stream!=='function')return _ab.call(b);
-    return track(b,_ab);
-  };
-  /* รู้ล่วงหน้าว่าเลือกไฟล์รวมกี่ MB → % ของทั้งชุดไม่กระโดด */
-  document.addEventListener('change',e=>{
-    const t=e.target;if(!t||t.type!=='file'||!t.files||!t.files.length)return;
-    let sz=0,n=0;
-    for(const f of t.files){if(IMG.test(f.name)||(f.type||'').startsWith('image/'))continue;sz+=f.size;n++;}
-    if(!sz)return;
-    if(!UP.reads.size&&!UP.proc){UP.done=0;UP.doneFiles=0;UP.expected=0;UP.expFiles=0;UP.t0=performance.now();}
-    UP.expected+=sz;UP.expFiles+=n;
-    clearTimeout(UP.idle);
-    /* ถ้าปุ่มนี้ไม่ได้อ่านไฟล์เลย (เช่น รูปภาพ) ให้ล้างค่าทิ้ง ไม่ค้างแถบ */
-    UP.idle=setTimeout(()=>{if(!UP.reads.size&&!UP.done)finish();},3000);
-  },true);
-})();
-</script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 <script type="module">
 import * as THREE from 'three';
@@ -1462,10 +1362,7 @@ function load(kind,file){
     applyTex(s);
     if(studioMode!=='off')applyStudio();
     if(kind==='ped'){if(r.bones)refreshBones();else log('ตัวละครนี้ไม่มีกระดูก — แก้ท่าไม่ได้','err');}
-    s.fname=file.name;
-    if(kind==='ped'&&slots.car.root){lastFit=slots.car.root;if(globalThis.__pivotNow)globalThis.__pivotNow();}
-    else{lastFit=r.root;fit(r.root);}
-    try{renderMoveList();}catch(_){}
+    lastFit=r.root;fit(r.root);
     if(kind==='car'&&slots.ped.mannequin&&globalThis.__mq)globalThis.__mq.place(slots.ped.seatSide==='back'?'back':'front');
     const texNames=[...new Set(s.mats.map(m=>m.tex).filter(Boolean))];
     log(`โหลด${kind==='car'?'รถ':'ตัวละคร'} "${file.name}" สำเร็จ (พบชื่อ Texture: ${texNames.length?texNames.join(', '):'ไม่มี'})`,'ok');
@@ -1842,7 +1739,7 @@ function setDirectDragAxis(ax){
     z:'ลากหน้า-หลัง (แกน Z)'
   };
   ddbStatus.textContent='เลื่อนโมเดลบนหน้าจอ: '+(labelMap[ax]||ax);
-  ddbTargetLbl.textContent='เป้าหมาย: '+mvName(moveTarget);
+  ddbTargetLbl.textContent='เป้าหมาย: '+(moveTarget==='car'?'รถ':'ตัวละคร');
   document.querySelectorAll('#directDragBar button, #tabDragAxisBtns button').forEach(b=>{
     b.classList.toggle('active', b.dataset.drag===ax);
   });
@@ -1854,10 +1751,10 @@ document.querySelectorAll('#directDragBar button, #tabDragAxisBtns button').forE
 });
 
 function syncMoveUI(){
-  const s=slots[moveTarget]||slots.car;
+  const s=slots[moveTarget];
   mTargetCar.classList.toggle('active',moveTarget==='car');
   mTargetPed.classList.toggle('active',moveTarget==='ped');
-  ddbTargetLbl.textContent='เป้าหมาย: '+mvName(moveTarget);
+  ddbTargetLbl.textContent='เป้าหมาย: '+(moveTarget==='car'?'รถ':'ตัวละคร');
   for(let i=0;i<3;i++){
     pInputs[i].value=npInputs[i].value=s.pos[i];
     mrInputs[i].value=nmrInputs[i].value=s.rot[i];
@@ -1879,112 +1776,8 @@ bMoveReset.onclick=()=>{
   slots[moveTarget].rot=[0,0,0];
   syncMoveUI();
   applyTransform(moveTarget);
-  log(`รีเซ็ตตำแหน่งของ${mvName(moveTarget)}แล้ว`,'ok');
+  log(`รีเซ็ตตำแหน่งของ${moveTarget==='car'?'รถ':'ตัวละคร'}แล้ว`,'ok');
 };
-
-/* ===== โมเดลหลายตัวในฉาก: เลือกตัวที่จะขยับ / ซ่อน / ลบ ===== */
-const MDL={n:0,confirm:null,colors:[0x8fb6ff,0x9be39b,0xe3c26b,0xe39bd0,0x9be3e0,0xe39b9b]};
-{const st=document.createElement('style');st.textContent=
- '#mdlList{flex-basis:100%;display:flex;flex-direction:column;gap:6px}'
- +'.mdl-row{display:flex;align-items:stretch;border:1px solid #3c4352;border-radius:10px;overflow:hidden;background:#20242e}'
- +'.mdl-row.on{border-color:#ffe600;background:#3a3500}'
- +'.mdl-row button{min-height:40px;border:0;background:transparent;color:#e6e8ec;font-size:13px;font-weight:700}'
- +'.mdl-row .mdl-sel{flex:1;text-align:left;padding:4px 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
- +'.mdl-row .mdl-eye,.mdl-row .mdl-x{padding:4px 13px;flex:0 0 auto}'
- +'.mdl-row .mdl-x{color:#ff8a8a}'
- +'.mdl-row .mdl-off{opacity:.4}'
- +'.mdl-row .mdl-ok{background:#7a1f1f;color:#fff;padding:4px 12px}'
- +'.mdl-row .mdl-no{padding:4px 12px}'
- +'.mdl-empty{font-size:12px;color:#9aa3b2;padding:6px 2px}';
- document.head.appendChild(st);}
-function modelKeys(){const k=[];if(slots.car.root)k.push('car');if(slots.ped.root)k.push('ped');for(const key in slots)if(key!=='car'&&key!=='ped'&&slots[key].root)k.push(key);return k;}
-const fileStem=n=>String(n||'').replace(/\.[^.]+$/,'');
-function mvName(k){const s=slots[k];if(!s)return 'โมเดล';
-  if(k==='car')return 'รถ'+(s.fname?' · '+fileStem(s.fname):'');
-  if(k==='ped')return 'ตัวละคร'+(s.mannequin?' · หุ่นจำลอง':(s.fname?' · '+fileStem(s.fname):''));
-  return s.name||'โมเดลเสริม';}
-function renderMoveList(){
-  const box=document.getElementById('mdlList');if(!box)return;
-  box.innerHTML='';
-  const keys=modelKeys();
-  if(!keys.length){const e=document.createElement('div');e.className='mdl-empty';e.textContent='ยังไม่มีโมเดลในฉาก — โหลดรถ/ตัวละคร หรือกด + เพิ่มโมเดลอีกตัว';box.appendChild(e);return;}
-  if(!keys.includes(moveTarget)){moveTarget=keys[0];try{syncMoveUI();}catch(_){}}
-  keys.forEach(k=>{
-    const s=slots[k],row=document.createElement('div');row.className='mdl-row'+(k===moveTarget?' on':'');
-    const sel=document.createElement('button');sel.type='button';sel.className='mdl-sel';
-    sel.textContent=(k==='car'?'🏍 ':k==='ped'?'🧍 ':'📦 ')+mvName(k)+(k===moveTarget?'  ✓ กำลังขยับ':'');
-    sel.onclick=()=>{moveTarget=k;MDL.confirm=null;syncMoveUI();renderMoveList();};
-    row.appendChild(sel);
-    if(MDL.confirm===k){
-      const ok=document.createElement('button');ok.type='button';ok.className='mdl-ok';ok.textContent='ลบเลย';ok.onclick=()=>removeModel(k);
-      const no=document.createElement('button');no.type='button';no.className='mdl-no';no.textContent='ยกเลิก';no.onclick=()=>{MDL.confirm=null;renderMoveList();};
-      row.append(ok,no);
-    }else{
-      const eye=document.createElement('button');eye.type='button';eye.className='mdl-eye'+(s.root.visible?'':' mdl-off');eye.textContent='👁';eye.title='ซ่อน/แสดง';
-      eye.onclick=()=>{s.root.visible=!s.root.visible;if(k==='car')bCar.textContent='รถ: '+(s.root.visible?'แสดง':'ซ่อน');renderMoveList();if(globalThis.__pivotNow)globalThis.__pivotNow();};
-      const x=document.createElement('button');x.type='button';x.className='mdl-x';x.textContent='✕';x.title='ลบโมเดลนี้';
-      x.onclick=()=>{MDL.confirm=k;renderMoveList();};
-      row.append(eye,x);
-    }
-    box.appendChild(row);
-  });
-}
-globalThis.__renderMoveList=renderMoveList;
-function removeModel(k){
-  const s=slots[k];MDL.confirm=null;if(!s||!s.root){renderMoveList();return;}
-  const nm=mvName(k);
-  scene.remove(s.root);
-  s.root.traverse(o=>{if(o.geometry)try{o.geometry.dispose();}catch(_){}
-    if(o.material)[].concat(o.material).forEach(m=>{try{m.dispose();}catch(_){}});});
-  if(k==='car'||k==='ped'){
-    Object.assign(s,{root:null,skel:null,mats:null,bones:null,dyn:null,fr:null,byHan:null,byName:null,mannequin:false,cal:false,seatSide:null,
-      txdBuf:null,txd:null,txdName:'',imgMap:{},matImgMap:{},singleImg:null,multiTexList:null,fname:'',edits:new Map(),posEdits:new Map(),pos:[0,0,0],rot:[0,0,0]});
-    try{updateAccumCountBtn(k);}catch(_){}
-    if(k==='ped'){PEDLIB.cur=-1;try{renderPedLib();}catch(_){}try{boneSel.innerHTML='';P.sel=-1;syncUI();}catch(_){}}
-    if(k==='car'){lastFit=null;try{bCar.textContent='รถ: แสดง';}catch(_){}}
-  }else{delete slots[k];}
-  if(moveTarget===k||!slots[moveTarget]||!slots[moveTarget].root){const ks=modelKeys();moveTarget=ks[0]||'car';}
-  try{syncMoveUI();}catch(_){}
-  renderMoveList();
-  if(globalThis.__pivotNow)globalThis.__pivotNow();
-  log('ลบโมเดล "'+nm+'" ออกจากฉากแล้ว','ok');
-}
-async function addExtraModels(list){
-  const files=[...list||[]],dffs=files.filter(f=>/\.dff$/i.test(f.name)),txds=files.filter(f=>/\.txd$/i.test(f.name));
-  if(!dffs.length){log('กรุณาเลือกไฟล์ .dff (และ .txd ถ้ามี) — เลือกได้หลายไฟล์พร้อมกัน','err');return;}
-  let added=0;
-  for(const d of dffs){
-    try{
-      let t=txds.find(x=>pedStem(x.name)===pedStem(d.name));
-      if(!t&&txds.length===1&&dffs.length===1)t=txds[0];
-      if(!t)t=txds.find(x=>pedStem(d.name).startsWith(pedStem(x.name))||pedStem(x.name).startsWith(pedStem(d.name)));
-      const dff=parseDFF(await d.arrayBuffer());
-      const key='x'+(++MDL.n),color=MDL.colors[(MDL.n-1)%MDL.colors.length];
-      const r=build(dff,color);
-      const s={root:r.root,skel:r.skel,skelOn:false,mats:r.mats,color,imgMap:{},matImgMap:{},singleImg:null,txd:null,
-        pos:[0,0,0],rot:[0,0,0],extra:true,name:'โมเดล '+MDL.n+' · '+fileStem(d.name),fname:d.name};
-      s.skel.visible=false;
-      /* วางข้างโมเดลที่มีอยู่ ไม่ให้ซ้อนทับกัน */
-      const others=new THREE.Box3();let any=false;
-      for(const k of modelKeys()){const o=slots[k];o.root.updateMatrixWorld(true);const bb=new THREE.Box3().setFromObject(o.root);if(!bb.isEmpty()){others.union(bb);any=true;}}
-      scene.add(r.root);r.root.updateMatrixWorld(true);
-      const nb=new THREE.Box3().setFromObject(r.root);
-      if(any&&!nb.isEmpty())s.pos[0]=+(others.max.x+0.4-nb.min.x).toFixed(3);
-      slots[key]=s;applyTransform(key);
-      if(t){try{const b=await t.arrayBuffer();
-        if(b.byteLength<12||new DataView(b).getUint32(0,true)!==0x16)throw new Error('ไม่ใช่ไฟล์ TXD');
-        s.txdBuf=b;s.txdName=t.name;useTXD(s);}catch(er){log('TXD ของ "'+d.name+'" ใช้ไม่ได้: '+er.message,'err');}}
-      else applyTex(s);
-      if(studioMode!=='off')applyStudio();
-      moveTarget=key;added++;
-    }catch(er){log('เพิ่มโมเดล "'+d.name+'" ไม่สำเร็จ: '+(er&&er.message||er),'err');}
-  }
-  if(added){syncMoveUI();renderMoveList();if(globalThis.__pivotNow)globalThis.__pivotNow();
-    log('เพิ่มโมเดลแล้ว '+added+' ตัว — เลือกชื่อในรายการแล้วลากขยับได้ทีละตัว','ok');}
-}
-document.getElementById('fAddModels').onchange=e=>{addExtraModels(e.target.files);e.target.value='';};
-{const mt=document.querySelector('.tab[data-t="pMove"]');if(mt)mt.addEventListener('click',()=>renderMoveList());}
-try{renderMoveList();}catch(_){}
 
 /* ---------- IFP Parser, Bone Pose Editor (Rotate + Move X/Y/Z) & Imported File Sync ---------- */
 function parseIFP(buf){
@@ -1993,12 +1786,9 @@ function parseIFP(buf){
  const magic=str(0,4),anims=[];let layout=-1,lscore=0;
  if(magic==='ANP3'){let p=36;const n=u32(32);
   for(let i=0;i<n;i++){
-   const st=p,nm=str(p,24),no=u32(p+24),ds=u32(p+28),unk=u32(p+32);p+=36;const raw=[];let calc=0;
-   if(st+36>len)throw new Error('ไฟล์ IFP ถูกตัด/เสียหาย (ท่าที่ '+(i+1)+' จาก '+n+')');
-   for(let j=0;j<no;j++){const t=u32(p+24),nf=u32(p+28);const b=nf*(t===4?16:10);
-    if(p+36+b>len)throw new Error('ไฟล์ IFP ถูกตัด/เสียหาย (ท่า "'+nm+'")');
-    raw.push({name:str(p,24),nb:new Uint8Array(buf.slice(p,p+24)),t,nf,bone:dv.getInt32(p+32,true),off:p+36});p+=36+b;calc+=36+b;}
-   anims.push({name:nm,nb:new Uint8Array(buf.slice(st,st+24)),nodes:no,unk,dsDelta:ds-calc,rawBytes:new Uint8Array(buf.slice(st,p)),raw});}
+   const nm=str(p,24),no=u32(p+24),ds=u32(p+28);p+=36;const raw=[];
+   for(let j=0;j<no;j++){const t=u32(p+24),nf=u32(p+28);const b=nf*(t===4?16:10);raw.push({name:str(p,24),t,nf,bone:dv.getInt32(p+32,true),off:p+36});p+=36+b;}
+   anims.push({name:nm,nodes:no,raw});}
   const u16=o=>dv.getUint16(o,true),i16=o=>dv.getInt16(o,true);
   const LY=[(t,q)=>({q:[i16(q),i16(q+2),i16(q+4),i16(q+6)],t:u16(q+8),p:t===4?[i16(q+10),i16(q+12),i16(q+14)]:null}),
    (t,q)=>({t:u16(q),q:[i16(q+2),i16(q+4),i16(q+6),i16(q+8)],p:t===4?[i16(q+10),i16(q+12),i16(q+14)]:null}),
@@ -2006,10 +1796,10 @@ function parseIFP(buf){
   const fin=f=>({t:f.t,q:f.q.map(v=>v/4096),p:f.p&&f.p.map(v=>v/1024)}),stp=o=>o.t===4?16:10;
   const score=l=>{let s=0,c=0;for(const a of anims.slice(0,30))for(const o of a.raw.slice(0,25)){let prev=-1;for(let k=0;k<Math.min(o.nf,20);k++){const f=fin(LY[l](o.t,o.off+k*stp(o)));s+=(Math.abs(Math.hypot(...f.q)-1)<0.15?1:0)+(f.t>=prev?1:0);prev=f.t;c+=2;}}return c?s/c:0;};
   for(let l=0;l<3;l++){const sc=score(l);if(sc>lscore){lscore=sc;layout=l;}}
-  for(const a of anims){a.objs=a.raw.map(o=>{const fr=[];for(let k=0;k<o.nf;k++)fr.push(fin(LY[layout](o.t,o.off+k*stp(o))));return {name:o.name,nb:o.nb,bone:o.bone,fr};});
+  for(const a of anims){a.objs=a.raw.map(o=>{const fr=[];for(let k=0;k<o.nf;k++)fr.push(fin(LY[layout](o.t,o.off+k*stp(o))));return {name:o.name,bone:o.bone,fr};});
    a.dur=Math.max(0.001,...a.objs.map(o=>o.fr.length?o.fr[o.fr.length-1].t:0))/60;delete a.raw;}
  }else throw new Error('รองรับเฉพาะไฟล์ IFP แบบ ANP3 (GTA SA PC)');
- return {magic,anims,layout,lscore,hdr:new Uint8Array(buf.slice(8,32))};}
+ return {magic,anims,layout,lscore};}
 
 let IFP=null;
 const IMPORTED_POSE_FILE = {
@@ -2484,107 +2274,91 @@ function buildANP3BufferFromCurrent(overrideAnimName){
   return {buf, animName, count:boneEntries.length};
 }
 
-/* ===== ส่งออก IFP ให้ใช้ในเกมได้จริง =====
-   - เขียนครบทุกท่าที่อยู่ในไฟล์ต้นฉบับ (ไม่ใช่ท่าเดียว)
-   - เก็บชื่อบล็อก (หัวไฟล์) เดิม — เกมใช้ชื่อนี้หาไฟล์ท่า เช่น "bikes"
-   - ท่าที่ไม่ได้แก้ คัดลอกไบต์ต่อไบต์จากไฟล์เดิม · เฉพาะท่าที่แก้จึงเขียนใหม่
-   - ท่าที่แก้ยังมีรายการกระดูก/ID/ชื่อ/ลำดับเหมือนเดิม
-   - ตรวจไฟล์ซ้ำก่อนให้ดาวน์โหลด */
-const IFP_HOLD_TICKS=30; /* ท่านิ่ง = 2 คีย์ ห่างกัน 0.5 วินาที (กันเวลาท่าเป็น 0 ในเกม) */
-function pendingEdits(){const s=slots.ped;return !!(s.bones&&((s.edits&&s.edits.size)||(s.posEdits&&s.posEdits.size)));}
-
-/* เอาท่าที่เห็นบนจอตอนนี้ ใส่ลงในท่า a (ไม่เปลี่ยนรายการกระดูกของท่า) */
-function commitPoseToAnim(a){
-  const s=slots.ped;if(!a||!a.objs||!s.bones||!s.fr)return false;
-  const byId=new Map();
-  s.fr.forEach((f,i)=>{if(f.hanim>=0&&!byId.has(f.hanim))byId.set(f.hanim,i);});
-  let hit=0;
-  const objs=a.objs.map(o=>{
-    const i=byId.get(o.bone);if(i===undefined)return o;
-    const bn=s.bones[i],q=bn.quaternion.clone().normalize();if(P.conj)q.conjugate();
-    const rest=bn.userData&&bn.userData.rest?bn.userData.rest.p:null;
-    const hadPos=o.fr.some(f=>Array.isArray(f.p));
-    const moved=!!(rest&&bn.position.distanceTo(rest)>1e-5&&s.posEdits&&s.posEdits.has(i));
-    const pp=(hadPos||moved)?[bn.position.x,bn.position.y,bn.position.z]:null;
-    hit++;
-    return {name:o.name,nb:o.nb,bone:o.bone,fr:[
-      {t:0,q:[q.x,q.y,q.z,q.w],p:pp},
-      {t:IFP_HOLD_TICKS,q:[q.x,q.y,q.z,q.w],p:pp&&pp.slice()}]};
-  });
-  if(!hit)return false;
-  a.objs=objs;a.dur=IFP_HOLD_TICKS/60;a.edited=true;
-  return true;
-}
-/* ท่าที่กำลังแก้ค้างอยู่ (ยังไม่ได้เซฟ) → เก็บเข้าท่านั้นก่อนส่งออก/ก่อนเปลี่ยนท่า */
-function commitPending(){
-  const s=slots.ped;
-  if(!IFP||!P.anim||IFP.anims.indexOf(P.anim)<0||!pendingEdits())return null;
-  if(s.mannequin&&!s.cal)return null;
-  const a=P.anim;P.playing=false;
-  if(!commitPoseToAnim(a))return null;
-  if(s.edits)s.edits.clear();if(s.posEdits)s.posEdits.clear();
-  P.undo=[];P.redo=[];P.t=0;tl.max=a.dur;tl.value=0;
-  syncUI();applyPose();
-  if(globalThis.__pdMarkMod)globalThis.__pdMarkMod(a.name);
-  log('เก็บการแก้ไขท่า "'+a.name+'" เข้าไฟล์แล้ว','inf');
-  return a.name;
-}
-
-function encodeAnimBlock(a){
-  const te=new TextEncoder(),clamp=(v,k)=>Math.max(-32767,Math.min(32767,Math.round(v*k)));
-  const nodes=[];let total=0;
-  for(const o of a.objs){
-    const fl=(o.fr&&o.fr.length)?o.fr:[{t:0,q:[0,0,0,1],p:null}];
-    const hasPos=fl.some(f=>Array.isArray(f.p)),stride=hasPos?16:10;
-    const nb=new Uint8Array(36+fl.length*stride),dv=new DataView(nb.buffer);
-    if(o.nb)nb.set(o.nb.subarray(0,24),0);else nb.set(te.encode((o.name||'bone').slice(0,23)).subarray(0,23),0);
-    dv.setUint32(24,hasPos?4:3,true);dv.setUint32(28,fl.length,true);dv.setInt32(32,(o.bone===undefined||o.bone===null)?-1:o.bone,true);
-    let off=36;
-    for(const f of fl){
-      dv.setInt16(off,clamp(f.q[0]||0,4096),true);dv.setInt16(off+2,clamp(f.q[1]||0,4096),true);
-      dv.setInt16(off+4,clamp(f.q[2]||0,4096),true);dv.setInt16(off+6,clamp(f.q[3]===undefined?1:f.q[3],4096),true);
-      dv.setUint16(off+8,Math.max(0,Math.min(65535,Math.round(f.t||0))),true);
-      if(hasPos){const pp=f.p||[0,0,0];dv.setInt16(off+10,clamp(pp[0]||0,1024),true);dv.setInt16(off+12,clamp(pp[1]||0,1024),true);dv.setInt16(off+14,clamp(pp[2]||0,1024),true);}
-      off+=stride;
-    }
-    nodes.push(nb);total+=nb.length;
-  }
-  const out=new Uint8Array(36+total),dv=new DataView(out.buffer);
-  if(a.nb)out.set(a.nb.subarray(0,24),0);else out.set(te.encode((a.name||'ANIM').slice(0,23)).subarray(0,23),0);
-  dv.setUint32(24,nodes.length,true);dv.setUint32(28,total+(a.dsDelta||0),true);dv.setUint32(32,a.unk===undefined?1:a.unk,true);
-  let p=36;for(const n of nodes){out.set(n,p);p+=n.length;}
-  return out;
-}
-
-function buildFullIFPBuffer(){
-  if(!IFP||!IFP.anims||!IFP.anims.length)throw new Error('ยังไม่ได้เปิดไฟล์ .ifp ต้นฉบับ — เปิด bikes.ifp ก่อน แล้วค่อยส่งออก');
-  const blocks=IFP.anims.map(a=>(a.edited||!a.rawBytes)?encodeAnimBlock(a):a.rawBytes);
-  const total=blocks.reduce((n,b)=>n+b.length,36);
-  const out=new Uint8Array(total),dv=new DataView(out.buffer);
-  out.set([0x41,0x4e,0x50,0x33],0);
-  dv.setUint32(4,total-8,true);
-  if(IFP.hdr)out.set(IFP.hdr.subarray(0,24),8);
-  else{const stem=((IMPORTED_POSE_FILE.name||'bikes').replace(/\.[^.]*$/,'')).toLowerCase().slice(0,23);out.set(new TextEncoder().encode(stem),8);}
-  dv.setUint32(32,blocks.length,true);
-  let p=36;for(const b of blocks){out.set(b,p);p+=b.length;}
-  /* ตรวจไฟล์ที่เพิ่งสร้าง: อ่านกลับมาแล้วต้องตรงกับที่ตั้งใจเขียน */
-  const chk=parseIFP(out.buffer);
-  if(chk.anims.length!==IFP.anims.length)throw new Error('ตรวจไฟล์ไม่ผ่าน: จำนวนท่าไม่ตรง ('+chk.anims.length+'/'+IFP.anims.length+')');
-  chk.anims.forEach((c,i)=>{
-    const a=IFP.anims[i];
-    if(c.name!==a.name||c.objs.length!==a.objs.length)throw new Error('ตรวจไฟล์ไม่ผ่านที่ท่า "'+a.name+'"');
-    c.objs.forEach((o,j)=>{if(o.bone!==a.objs[j].bone)throw new Error('ตรวจไฟล์ไม่ผ่าน: กระดูกไม่ตรงในท่า "'+a.name+'"');});
-    if(a.edited){c.objs.forEach((o,j)=>{const f0=o.fr[0],g0=a.objs[j].fr[0];
-      if(f0&&g0&&f0.q.some((v,k)=>Math.abs(v-g0.q[k])>1/2000))throw new Error('ตรวจไฟล์ไม่ผ่าน: ค่าหมุนไม่ตรงในท่า "'+a.name+'"');});}
-  });
-  let hn='';for(let i=8;i<32&&out[i];i++)hn+=String.fromCharCode(out[i]);
-  return {buf:out.buffer,count:blocks.length,edited:IFP.anims.filter(a=>a.edited).map(a=>a.name),hdrName:hn,bytes:total};
-}
-
 function buildUpdatedMultiAnimIFPBuffer(){
-  commitPending();
-  const r=buildFullIFPBuffer();
-  return {buf:r.buf,animName:(P.anim&&P.anim.name)||'',count:r.count,edited:r.edited,hdrName:r.hdrName};
+  if(!IFP || !IFP.anims || !IFP.anims.length || !P.anim){
+    return buildANP3BufferFromCurrent();
+  }
+  const s=slots.ped;
+  const targetAnimName=P.anim.name;
+  const updatedObjs=[];
+
+  if(s.bones && s.fr){
+    s.fr.forEach((f,i)=>{
+      if(f.hanim>=0){
+        const b=s.bones[i];
+        updatedObjs.push({
+          name:(f.name||('bone_'+f.hanim)).slice(0,23),
+          bone:f.hanim,
+          fr:[{
+            t:0,
+            q:[b.quaternion.x,b.quaternion.y,b.quaternion.z,b.quaternion.w],
+            p:[b.position.x,b.position.y,b.position.z]
+          }]
+        });
+      }
+    });
+  }
+
+  P.anim.objs=updatedObjs;
+  P.anim.dur=0.001;
+
+  const animBlocks=[];
+  const te=new TextEncoder();
+  const clampI16=(v,scale)=>Math.max(-32767,Math.min(32767,Math.round(v*scale)));
+
+  for(const a of IFP.anims){
+    const objs=a.objs||[];
+    const nodeBuffers=[];
+    for(const o of objs){
+      const frList=(o.fr && o.fr.length)?o.fr:[{t:0,q:[0,0,0,1],p:null}];
+      const hasPos=frList.some(f=>Array.isArray(f.p));
+      const fType=hasPos?4:3;
+      const fStride=hasPos?16:10;
+      const nb=new ArrayBuffer(36 + frList.length*fStride);
+      const ndv=new DataView(nb);
+      const nBytes=te.encode((o.name||'bone').slice(0,23));
+      for(let k=0;k<nBytes.length;k++)ndv.setUint8(k,nBytes[k]);
+      ndv.setUint32(24,fType,true);
+      ndv.setUint32(28,frList.length,true);
+      ndv.setInt32(32,o.bone??-1,true);
+      let off=36;
+      for(const f of frList){
+        ndv.setInt16(off+0,clampI16(f.q[0]||0,4096),true);
+        ndv.setInt16(off+2,clampI16(f.q[1]||0,4096),true);
+        ndv.setInt16(off+4,clampI16(f.q[2]||0,4096),true);
+        ndv.setInt16(off+6,clampI16(f.q[3]??1,4096),true);
+        ndv.setUint16(off+8,Math.max(0,Math.round(f.t||0)),true);
+        if(hasPos){
+          const pp=f.p||[0,0,0];
+          ndv.setInt16(off+10,clampI16(pp[0]||0,1024),true);
+          ndv.setInt16(off+12,clampI16(pp[1]||0,1024),true);
+          ndv.setInt16(off+14,clampI16(pp[2]||0,1024),true);
+        }
+        off+=fStride;
+      }
+      nodeBuffers.push(new Uint8Array(nb));
+    }
+    const nodesTotalBytes=nodeBuffers.reduce((sum,u)=>sum+u.length,0);
+    const animBuf=new Uint8Array(36 + nodesTotalBytes);
+    const adv=new DataView(animBuf.buffer);
+    const aBytes=te.encode((a.name||'ANIM').slice(0,23));
+    for(let k=0;k<aBytes.length;k++)adv.setUint8(k,aBytes[k]);
+    adv.setUint32(24,nodeBuffers.length,true);
+    adv.setUint32(28,nodesTotalBytes,true);
+    let p=36;
+    for(const u of nodeBuffers){animBuf.set(u,p);p+=u.length;}
+    animBlocks.push(animBuf);
+  }
+
+  const allAnimsBytes=animBlocks.reduce((sum,u)=>sum+u.length,0);
+  const full=new Uint8Array(36 + allAnimsBytes);
+  const fdv=new DataView(full.buffer);
+  full.set(te.encode('ANP3'),0);
+  fdv.setUint32(4,full.length-8,true);
+  fdv.setUint32(32,animBlocks.length,true);
+  let wp=36;
+  for(const ab of animBlocks){full.set(ab,wp);wp+=ab.length;}
+  return {buf:full.buffer, animName:targetAnimName, count:updatedObjs.length};
 }
 
 function downloadBlobFile(blob, filename){
@@ -2595,13 +2369,9 @@ function downloadBlobFile(blob, filename){
 }
 
 function exportBikesIFP(){
-  try{
-    commitPending();
-    const r=buildFullIFPBuffer();
-    const nm=(IMPORTED_POSE_FILE.name&&/\.ifp$/i.test(IMPORTED_POSE_FILE.name))?IMPORTED_POSE_FILE.name:'bikes.ifp';
-    downloadBlobFile(new Blob([r.buf],{type:'application/octet-stream'}),nm);
-    log('ส่งออก "'+nm+'" สำเร็จ — ครบ '+r.count+'/'+IFP.anims.length+' ท่า · ชื่อบล็อก "'+r.hdrName+'" · แก้ไขแล้ว '+r.edited.length+' ท่า'+(r.edited.length?' ('+r.edited.join(', ')+')':'')+' · ตรวจไฟล์ผ่าน · นำไปวางทับไฟล์เดิมในเกมได้','ok');
-  }catch(er){log('ส่งออก IFP ไม่สำเร็จ: '+(er&&er.message||er),'err');}
+  const res=buildANP3BufferFromCurrent('BIKE_POSE_CUSTOM');
+  downloadBlobFile(new Blob([res.buf],{type:'application/octet-stream'}),'bikes.ifp');
+  log(`ส่งออกไฟล์ bikes.ifp สำเร็จ (${res.count} กระดูก, รูปแบบ ANP3)`,'ok');
 }
 bExportIfp.onclick=exportBikesIFP;
 
@@ -2683,18 +2453,15 @@ bUpdateImportedFile.onclick=async()=>{
   const targetName = IMPORTED_POSE_FILE.name || 'bikes.ifp';
   const targetType = IMPORTED_POSE_FILE.type || 'ifp';
 
-  let outBlob,ifpInfo='';
+  let outBlob;
   if(targetType === 'json'){
     const poseName = (IMPORTED_POSE_FILE.jsonRaw && IMPORTED_POSE_FILE.jsonRaw.name) || targetName.replace(/\.json$/i,'');
     const updatedData = buildPoseData(poseName);
     IMPORTED_POSE_FILE.jsonRaw = updatedData;
     outBlob = new Blob([JSON.stringify(updatedData,null,2)],{type:'application/json'});
   }else{
-    try{
-      const res = buildUpdatedMultiAnimIFPBuffer();
-      outBlob = new Blob([res.buf],{type:'application/octet-stream'});
-      ifpInfo = ' · ครบ '+res.count+' ท่า · แก้ไขแล้ว '+res.edited.length+' ท่า · ตรวจไฟล์ผ่าน';
-    }catch(er){log('ส่งออก IFP ไม่สำเร็จ: '+(er&&er.message||er),'err');return;}
+    const res = buildUpdatedMultiAnimIFPBuffer();
+    outBlob = new Blob([res.buf],{type:'application/octet-stream'});
   }
 
   const autoSaveKey = 'อัปเดตล่าสุด (' + targetName + ')';
@@ -2718,7 +2485,7 @@ bUpdateImportedFile.onclick=async()=>{
       await writable.close();
       IMPORTED_POSE_FILE.name = IMPORTED_POSE_FILE.handle.name || targetName;
       updateImportedFileStatus();
-      log(`เซฟท่าขับและอัปเดตทับไฟล์ "${IMPORTED_POSE_FILE.name}" สำเร็จ!${ifpInfo}`,'ok');
+      log(`เซฟท่าขับและอัปเดตทับไฟล์ "${IMPORTED_POSE_FILE.name}" สำเร็จ!`,'ok');
       return;
     }catch(err){
       if(err && err.name==='AbortError')return;
@@ -2726,7 +2493,7 @@ bUpdateImportedFile.onclick=async()=>{
   }
 
   downloadBlobFile(outBlob, targetName);
-  log(`อัปเดตท่าขับลงไฟล์ "${targetName}" เรียบร้อยแล้ว${ifpInfo}`,'ok');
+  log(`อัปเดตท่าขับลงไฟล์ "${targetName}" เรียบร้อยแล้ว`,'ok');
 };
 
 bSavePose.onclick=()=>{
@@ -3761,80 +3528,107 @@ bOrbitPreview.onclick=async()=>{
   log('พรีวิวหมุนรอบ 1 รอบเสร็จสิ้น','ok');
 };
 
+let offExport=false;
 bExportOrbitVid.onclick=async()=>{
   if(isRecordingOrbit||orbitAnim)return;
-  if(!slots.car.root && !slots.ped.root){
-    log('ยังไม่มีโมเดลให้ถ่ายวิดีโอ — โหลด .dff ก่อน','err');
-    return;
-  }
-  if(typeof MediaRecorder==='undefined' || !renderer.domElement.captureStream){
-    log('เบราว์เซอร์นี้ไม่รองรับการบันทึกวิดีโอผ่าน MediaRecorder','err');
-    return;
-  }
+  if(!slots.car.root && !slots.ped.root){log('ยังไม่มีโมเดลให้ถ่ายวิดีโอ — โหลด .dff ก่อน','err');return;}
+  const dur=+orbitDur.value||6, elev=+orbitElev.value||18, fps=30, total=Math.round(dur*fps);
+  const focus=getOrbitFocus(), prevMode=studioMode, wasClean=cleanFullscreen, hidden=[];
+  const old=renderer.getSize(new THREE.Vector2()), opr=renderer.getPixelRatio();
+  const asp=(view.clientWidth||16)/(view.clientHeight||9);
+  const w=(asp>=1?1280:Math.round(1280*asp/2)*2), h=(asp>=1?Math.round(1280/asp/2)*2:1280);
 
-  const dur=+orbitDur.value||6;
-  const elev=+orbitElev.value||18;
-  const fps=30;
-  const prevMode=studioMode;
-  const wasClean=cleanFullscreen;
-  const hiddenSkel=[];
+  isRecordingOrbit=true; bExportOrbitVid.disabled=true;
+  // แผ่นบังหน้าจอ: แสดงแค่เปอร์เซ็นต์ ไม่โชว์การหมุน
+  const cover=document.createElement('div');
+  cover.style.cssText='position:fixed;inset:0;z-index:99999;background:#0e1015;color:#ffc21a;display:flex;align-items:center;justify-content:center;font:700 18px sans-serif;text-align:center';
+  document.body.appendChild(cover);
+  const show=p=>{cover.textContent='กำลังส่งออกวิดีโอ '+Math.round(p*100)+'% — อย่าปิดหน้านี้';};
+  show(0);
 
-  isRecordingOrbit=true;
-  bExportOrbitVid.disabled=true;
-  recBadge.classList.add('show');
-  recTxt.textContent='กำลังอัดวิดีโอ 360° (0%)';
+  try{
+    for(const k in slots)if(slots[k].skel){hidden.push([slots[k].skel,slots[k].skel.visible]);slots[k].skel.visible=false;}
+    if(prevMode==='off')setStudioMode('garage');
+    cleanFullscreen=true;   // ซ่อนวงแหวน/ตัวช่วยจัดท่า โดยไม่เปลี่ยนหน้าจอ
+    await new Promise(r=>setTimeout(r,200));
+    offExport=globalThis.__offExport=true;
+    AQ.hold(true);renderer.setPixelRatio(1);renderer.setSize(w,h,false);
 
-  for(const k in slots){
-    if(slots[k].skel){
-      hiddenSkel.push([slots[k].skel, slots[k].skel.visible]);
-      slots[k].skel.visible=false;
+    const oc=cam.clone();oc.aspect=w/h;oc.updateProjectionMatrix();
+    const a0=Math.atan2(cam.position.z-focus.center.z,cam.position.x-focus.center.x), er=elev*Math.PI/180;
+    const draw=(p,dt)=>{
+      if(P.playing&&P.anim){P.t+=dt*P.speed;if(P.t>P.anim.dur)P.t=P.loop?P.t%P.anim.dur:P.anim.dur;applyPose();}
+      if(rearWheelSpin&&slots.car.root){
+        const d=((+wheelSpd.value||30)/10)*Math.PI*2*dt;
+        slots.car.root.traverse(o=>{if(o.userData&&o.userData.rearWheel)o.rotation.x-=d;});
+      }
+      const a=a0+p*Math.PI*2, hd=focus.radius*Math.cos(er);
+      oc.position.set(focus.center.x+Math.cos(a)*hd,focus.center.y+focus.radius*Math.sin(er),focus.center.z+Math.sin(a)*hd);
+      oc.lookAt(focus.center);
+      renderer.render(scene,oc);
+    };
+
+    let blob=null,ext='mp4';
+    // วิธีหลัก: เข้ารหัสทีละเฟรม เครื่องช้าก็ใช้เวลานานขึ้น แต่วิดีโอไม่กระตุก
+    try{
+      if(typeof VideoEncoder==='undefined')throw new Error('ไม่มี VideoEncoder');
+      let cfg=null;
+      for(const codec of ['avc1.64001f','avc1.4d001f','avc1.42001f']){
+        const c={codec,width:w,height:h,bitrate:6000000,framerate:fps};
+        if((await VideoEncoder.isConfigSupported(c)).supported){cfg=c;break;}
+      }
+      if(!cfg)throw new Error('ไม่รองรับ H.264');
+      const {Muxer,ArrayBufferTarget}=await import('https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.5/+esm');
+      const muxer=new Muxer({target:new ArrayBufferTarget(),video:{codec:'avc',width:w,height:h},fastStart:'in-memory'});
+      let err=null;
+      const enc=new VideoEncoder({output:(c,m)=>muxer.addVideoChunk(c,m),error:e=>{err=e;}});
+      enc.configure(cfg);
+      for(let i=0;i<total;i++){
+        if(err)throw err;
+        draw(i/total,i?1/fps:0);
+        const f=new VideoFrame(renderer.domElement,{timestamp:Math.round(i*1e6/fps),duration:Math.round(1e6/fps)});
+        enc.encode(f,{keyFrame:i%fps===0});f.close();
+        show((i+1)/total);
+        do{await new Promise(r=>setTimeout(r,0));}while(enc.encodeQueueSize>6&&!err);
+      }
+      await enc.flush();if(err)throw err;enc.close();
+      muxer.finalize();
+      blob=new Blob([muxer.target.buffer],{type:'video/mp4'});
+    }catch(e){
+      // วิธีสำรอง: อัดแบบเรียลไทม์ (ยังไม่โชว์หน้าจอหมุน)
+      log('ใช้วิธีสำรองในการส่งออก ('+e.message+')','inf');
+      if(typeof MediaRecorder==='undefined'||!renderer.domElement.captureStream)throw new Error('เบราว์เซอร์นี้ไม่รองรับการบันทึกวิดีโอ');
+      const stream=renderer.domElement.captureStream(fps), mime=pickSupportedMimeType(), chunks=[];
+      const rec=new MediaRecorder(stream,mime?{mimeType:mime,videoBitsPerSecond:6000000}:undefined);
+      rec.ondataavailable=ev=>{if(ev.data&&ev.data.size)chunks.push(ev.data);};
+      const stopped=new Promise(r=>rec.onstop=r);
+      rec.start(100);
+      await new Promise(done=>{
+        const t0=performance.now();let last=t0;
+        const step=now=>{
+          const p=Math.max(0,Math.min(1,(now-t0)/(dur*1000)));
+          draw(p,Math.max(0,now-last)/1000);last=now;show(p);
+          if(p<1)requestAnimationFrame(step);else done();
+        };
+        requestAnimationFrame(step);
+      });
+      rec.stop();await stopped;stream.getTracks().forEach(t=>t.stop());
+      const type=rec.mimeType||mime||'video/webm';
+      ext=type.includes('mp4')?'mp4':'webm';
+      blob=new Blob(chunks,{type});
     }
-  }
-  if(prevMode==='off')setStudioMode('garage');
-  await setCleanFullscreen(true);
-  await new Promise(r=>setTimeout(r,120));
-
-  const stream=renderer.domElement.captureStream(fps);
-  const mimeType=pickSupportedMimeType();
-  const chunks=[];
-  let recorder;
-  try{
-    recorder=mimeType ? new MediaRecorder(stream,{mimeType,videoBitsPerSecond:6000000}) : new MediaRecorder(stream);
-  }catch(e){
-    recorder=new MediaRecorder(stream);
-  }
-
-  recorder.ondataavailable=ev=>{
-    if(ev.data && ev.data.size>0)chunks.push(ev.data);
-  };
-
-  const stoppedPromise=new Promise(resolve=>recorder.onstop=resolve);
-  recorder.start(100);
-
-  try{
-    await runOrbitOneCycle(dur, elev, (p)=>{
-      recTxt.textContent=`กำลังอัดวิดีโอ 360° (${Math.round(p*100)}%)`;
-    });
-    await new Promise(r=>setTimeout(r,150));
-    recorder.stop();
-    await stoppedPromise;
-
-    const outMime=recorder.mimeType || mimeType || 'video/webm';
-    const ext=outMime.includes('mp4')?'mp4':'webm';
-    const blob=new Blob(chunks,{type:outMime});
     downloadBlobFile(blob,`bike-orbit-360.${ext}`);
     log(`ส่งออกวิดีโอหมุนรอบรถ 1 รอบสำเร็จ (bike-orbit-360.${ext})`,'ok');
   }catch(e){
     log('ส่งออกวิดีโอไม่สำเร็จ: '+e.message,'err');
   }finally{
-    stream.getTracks().forEach(tr=>tr.stop());
-    recBadge.classList.remove('show');
-    if(!wasClean)await setCleanFullscreen(false);
-    updateScreenBarVisibility();
+    renderer.setPixelRatio(opr);renderer.setSize(old.x,old.y,false);resize();AQ.hold(false);
+    offExport=globalThis.__offExport=false;
+    cleanFullscreen=wasClean;
     if(prevMode==='off')setStudioMode('off');
-    for(const [skObj,vis] of hiddenSkel)skObj.visible=vis;
-    isRecordingOrbit=false;
-    bExportOrbitVid.disabled=false;
+    for(const [o,v] of hidden)o.visible=v;
+    cover.remove();
+    isRecordingOrbit=false;bExportOrbitVid.disabled=false;
   }
 };
 
@@ -5078,6 +4872,7 @@ updateStickerAndUv();
 /* ---------- Render Loop ---------- */
 let prev=performance.now();
 (function loop(now){requestAnimationFrame(loop);const dt=Math.min(.05,(now-prev)/1000);prev=now;
+  if(offExport){return;}
   if(orbitAnim)orbitAnim.step(now);
   if(P.playing&&P.anim){P.t+=dt*P.speed;if(P.t>P.anim.dur){if(P.loop)P.t%=P.anim.dur;else{P.t=P.anim.dur;P.playing=false;bPlay.textContent='เล่น';}}
     tl.value=P.t;tlv.textContent=P.t.toFixed(2)+'s';applyPose();}
@@ -5571,7 +5366,7 @@ wheelSpd.oninput = () => { wheelSpdV.textContent = wheelSpd.value; };
     requestAnimationFrame(tickWheel);
     const dt = Math.min(0.05, (now - lastT) / 1000);
     lastT = now;
-    if(!rearWheelSpin || !slots.car.root) return;
+    if(globalThis.__offExport || !rearWheelSpin || !slots.car.root) return;
     const radPerSec = ((+wheelSpd.value || 30) / 10) * Math.PI * 2;
     slots.car.root.traverse(obj => {
       if(obj.userData && obj.userData.rearWheel){
@@ -5629,7 +5424,7 @@ function syncZmodelerVisibility(){
   const show = zmEnabled && isMoveTabActive() && !cleanFullscreen;
   zmBar.classList.toggle('show', show);
   if(show){
-    zmTitle.textContent = `Transform: ${mvName(moveTarget)}`;
+    zmTitle.textContent = `Transform: ${moveTarget === 'car' ? 'รถ (car)' : 'ตัวละคร (ped)'}`;
     if(!zmStartSnapshot) zmStartSnapshot = snapshotTargetTransform(moveTarget);
   } else {
     zmStartSnapshot = null;
@@ -5664,7 +5459,7 @@ document.getElementById('zmHideBtn').onclick = () => {
 
 document.getElementById('zmAccept').onclick = () => {
   zmStartSnapshot = snapshotTargetTransform(moveTarget);
-  log(`ยืนยันค่า Transform ของ${mvName(moveTarget)}แล้ว`, 'ok');
+  log(`ยืนยันค่า Transform ของ${moveTarget === 'car' ? 'รถ' : 'ตัวละคร'}แล้ว`, 'ok');
 };
 
 document.getElementById('zmCancel').onclick = () => {
@@ -5683,7 +5478,7 @@ updateScreenBarVisibility = function(){
 const origSyncMoveUI = syncMoveUI;
 syncMoveUI = function(){
   origSyncMoveUI();
-  zmTitle.textContent = `Transform: ${mvName(moveTarget)}`;
+  zmTitle.textContent = `Transform: ${moveTarget === 'car' ? 'รถ (car)' : 'ตัวละคร (ped)'}`;
 };
 
 renderer.domElement.addEventListener('pointerdown', e => {
@@ -6328,7 +6123,6 @@ function load(){
   if(h>=0){boneSel.value=h;P.sel=h;syncUI();applyPose();}
   if(typeof updateAccumCountBtn==='function')try{updateAccumCountBtn('ped');}catch(_){}
   updSkelStatus();
-  try{if(globalThis.__renderMoveList)globalThis.__renderMoveList();if(globalThis.__pivotNow&&slots.car.root)globalThis.__pivotNow();}catch(_){}
   log('ใช้หุ่นจำลองแล้ว'+(s.cal?' (โครงกระดูก GTA)':'')+' — ไม่ต้องใช้สกิน เลือกท่าสำเร็จ หรือลากที่ข้อต่อเพื่อปรับท่าได้เลย','ok');
 }
 
@@ -6448,17 +6242,12 @@ $b('bUpdateFile2').onclick=async()=>{
     if(s.mannequin&&!s.cal){log('หุ่นมาตรฐานยังไม่มีโครงกระดูก GTA — ถ้าเขียนลง .ifp ท่าในเกมจะเพี้ยน · ใส่สกิน .dff สัก 1 ครั้งแล้วกด "ใช้หุ่นจำลอง" ใหม่ หรือเซฟเป็น .json แทน','err');return;}
     const i=tgtSel.value===''?-1:+tgtSel.value;
     if(i<0||!IFP||!IFP.anims[i]){log('เลือกท่าที่จะแทนที่ในไฟล์ก่อน (ช่อง "แทนท่า")','err');return;}
-    P.playing=false;prevAnim=P.anim;
-    const tgt=IFP.anims[i];
-    if(!commitPoseToAnim(tgt)){log('ใส่ท่าลง "'+tgt.name+'" ไม่ได้ — กระดูกของตัวละครไม่ตรงกับท่านี้','err');return;}
-    if(s.edits)s.edits.clear();if(s.posEdits)s.posEdits.clear();
-    P.anim=tgt;P.t=0;tl.max=tgt.dur;tl.value=0;P.undo=[];P.redo=[];syncUI();applyPose();
-    if(globalThis.__pdMarkMod)globalThis.__pdMarkMod(tgt.name);
-    log('ใส่ท่าปัจจุบันลงแทน "'+tgt.name+'"…','inf');
+    P.playing=false;prevAnim=P.anim;P.anim=IFP.anims[i];
+    log('ใส่ท่าปัจจุบันลงแทน "'+IFP.anims[i].name+'"…','inf');
   }
   try{await bUpdateImportedFile.onclick();}finally{
     /* ท่าในไฟล์ถูกเขียนทับด้วยท่าปัจจุบันแล้ว: ล้างค่าแก้ไขเพื่อไม่ให้ซ้อนทับซ้ำ */
-    if(f.type==='ifp'&&P.anim&&P.anim.edited){if(s.edits)s.edits.clear();if(s.posEdits)s.posEdits.clear();syncUI();applyPose();}
+    if(f.type==='ifp'&&P.anim&&P.anim.dur===0.001){if(s.edits)s.edits.clear();if(s.posEdits)s.posEdits.clear();syncUI();applyPose();}
     else if(f.type==='ifp'){P.anim=prevAnim;}
   }
 };
@@ -6494,7 +6283,6 @@ const IDB={
   async del(k){const db=await this.open();return new Promise((res,rej)=>{const t=db.transaction('kv','readwrite');t.objectStore('kv').delete(k);t.oncomplete=()=>res();t.onerror=()=>rej(t.error);});}
 };
 const S={cur:-1,mod:new Set(),restoring:false,q:'',presetName:''};
-globalThis.__pdMarkMod=n=>{S.mod.add(n);try{renderList();}catch(e){}};
 
 /* ---------- โครงแผง ---------- */
 const dock=document.createElement('div');dock.id='pdDock';
@@ -6517,7 +6305,7 @@ dock.innerHTML=
   '<div id="pdList" class="pd-list"></div>'+
   '<div id="pdPlay" class="pd-row"></div>'+
   '<button id="pdSaveFile" type="button" class="ok-btn" style="display:none">💾 เซฟไฟล์</button>'+
-  '<div class="pd-note">แอปจำไฟล์และท่าที่แก้ไว้ในเบราว์เซอร์ของเครื่องนี้ ปิดหน้าแล้วเปิดใหม่ยังอยู่ แต่ถ้าล้างข้อมูลเบราว์เซอร์จะหาย จึงควรเซฟไฟล์เมื่อทำเสร็จ · ส่งออกแล้วเขียนครบทุกท่าในไฟล์ · ท่าที่ไม่ได้แก้คัดลอกจากไฟล์เดิม · ยังไม่ได้ทดสอบในเกม</div>'+
+  '<div class="pd-note">แอปจำไฟล์และท่าที่แก้ไว้ในเบราว์เซอร์ของเครื่องนี้ ปิดหน้าแล้วเปิดใหม่ยังอยู่ แต่ถ้าล้างข้อมูลเบราว์เซอร์จะหาย จึงควรเซฟไฟล์เมื่อทำเสร็จ · ยังไม่ได้ทดสอบในเกม</div>'+
  '</section>'+
  '<section data-pd="adj" class="pd-sec">'+
   '<div id="pdModes"></div>'+
@@ -6610,7 +6398,7 @@ function head(){
   $$('pdSearch').style.display=has?'':'none';$$('pdSaveFile').style.display=has?'':'none';
   $$('pdFileTag').textContent=has&&IMPORTED_POSE_FILE.name?' · '+IMPORTED_POSE_FILE.name:'';
   $$('pdFileStatus').textContent=has?('📄 '+IMPORTED_POSE_FILE.name+' · '+IFP.anims.length+' ท่า'+(S.mod.size?' · แก้ไขแล้ว '+S.mod.size+' ท่า':'')):'ยังไม่ได้เปิดไฟล์ท่า — เปิดไฟล์ท่าขับ (เช่น bikes.ifp) ครั้งเดียว แอปจะจำไว้ให้';
-  $$('pdSaveFile').textContent='💾 เซฟไฟล์ '+(IMPORTED_POSE_FILE.name||'')+(has?' (ครบ '+IFP.anims.length+' ท่า)':'');
+  $$('pdSaveFile').textContent='💾 เซฟไฟล์ '+(IMPORTED_POSE_FILE.name||'');
 }
 function renderList(){
   const box=$$('pdList');box.innerHTML='';
@@ -6626,9 +6414,7 @@ function renderList(){
 function pick(i){
   if(!IFP||!IFP.anims[i])return;
   if(!slots.ped.bones){log('ยังไม่มีหุ่น/ตัวละคร — กดปุ่ม "🧍 หุ่นจำลอง" หรือเลือกไฟล์สกินก่อน','err');return;}
-  const s=slots.ped;
-  try{commitPending();}catch(e){console.warn(e);}
-  if(s.edits)s.edits.clear();if(s.posEdits)s.posEdits.clear();
+  const s=slots.ped;if(s.edits)s.edits.clear();if(s.posEdits)s.posEdits.clear();
   anim.selectedIndex=i+1;anim.onchange();
   S.cur=i;S.presetName='';pinCapture();renderList();
 }
@@ -6662,28 +6448,17 @@ async function quickSave(){
   const s=slots.ped;if(!s.bones){log('ยังไม่มีหุ่น/ตัวละครให้เซฟท่า','err');return;}
   if(IFP&&IFP.anims&&IFP.anims.length&&S.cur>=0){
     if(s.mannequin&&!s.cal){log('หุ่นมาตรฐานยังไม่มีโครงกระดูก GTA — เก็บลง "ท่าที่เก็บ" แทน (ใส่สกิน .dff สัก 1 ครั้งเพื่อเซฟลง IFP ได้)','inf');saveLocal();return;}
-    const tgt=IFP.anims[S.cur];
-    if(!pendingEdits()&&!tgt.edited){log('ท่า "'+tgt.name+'" ยังไม่ได้แก้ — ปรับท่าก่อนแล้วกดเซฟ (ท่าที่ไม่ได้แก้จะถูกคัดลอกจากไฟล์เดิมตอนส่งออกอยู่แล้ว)','inf');return;}
-    try{
-      if(pendingEdits()){
-        if(!commitPoseToAnim(tgt))throw new Error('กระดูกของตัวละครไม่ตรงกับท่านี้');
-        if(s.edits)s.edits.clear();if(s.posEdits)s.posEdits.clear();
-        P.anim=tgt;P.t=0;tl.max=tgt.dur;tl.value=0;P.undo=[];P.redo=[];
-      }
-      const res=buildFullIFPBuffer();await IDB.set('ifp',{name:IMPORTED_POSE_FILE.name||'bikes.ifp',buf:res.buf});
-      S.mod.add(tgt.name);syncUI();applyPose();renderList();
-      log('เก็บท่า "'+tgt.name+'" ที่แก้แล้วไว้ในเครื่อง ('+res.count+' ท่าในไฟล์) — กด "เซฟไฟล์" เพื่อเขียนลงไฟล์ .ifp','ok');
-    }catch(er){log('เซฟไม่สำเร็จ: '+(er&&er.message||er),'err');}
+    const prev=P.anim;P.anim=IFP.anims[S.cur];
+    try{const res=buildUpdatedMultiAnimIFPBuffer();await IDB.set('ifp',{name:IMPORTED_POSE_FILE.name||'bikes.ifp',buf:res.buf});
+      S.mod.add(IFP.anims[S.cur].name);if(s.edits)s.edits.clear();if(s.posEdits)s.posEdits.clear();syncUI();applyPose();renderList();
+      log('เก็บท่า "'+IFP.anims[S.cur].name+'" ที่แก้แล้วไว้ในเครื่อง — กด "เซฟไฟล์" เพื่อเขียนลงไฟล์ .ifp','ok');
+    }catch(er){P.anim=prev;log('เซฟไม่สำเร็จ: '+(er&&er.message||er),'err');}
     return;
   }
   saveLocal();
 }
 $$('pdSave').onclick=quickSave;
-$$('pdSaveFile').onclick=()=>{
-  const s=slots.ped;
-  if(s.bones&&s.mannequin&&!s.cal&&pendingEdits()){log('หุ่นมาตรฐานยังไม่มีโครงกระดูก GTA — ท่าที่แก้ยังเขียนลง .ifp ไม่ได้ (ใส่สกิน .dff สัก 1 ครั้งก่อน)','err');return;}
-  exportBikesIFP();
-};
+$$('pdSaveFile').onclick=()=>{const t=$$('mqTargetSel');if(t&&S.cur>=0&&t.options.length>S.cur+1)t.selectedIndex=S.cur+1;$$('bUpdateFile2').click();};
 
 /* ---------- ท่าที่เก็บ ---------- */
 function renderSaved(){
@@ -7370,11 +7145,7 @@ applyUI();
 /* ===== หมุนกล้องรอบโมเดล: เริ่มลากหมุนเมื่อไหร่ จุดหมุนจะเลื่อนมาอยู่กลางโมเดล และกล้องไม่เข้าไปอยู่ในตัวรถ ===== */
 (()=>{
   const orb={on:true,raf:0,ptrs:new Set()},dom=renderer.domElement;
-  /* จุดหมุน = โมเดลหลักตัวเดียว: รถก่อน → ไม่มีรถใช้ตัวละคร → ไม่มีอีกใช้โมเดลเสริม
-     (เดิมเอารถ+ตัวละครมารวมกัน พอใส่สกิน จุดหมุนจึงเลื่อน/แกว่งตามท่าและตำแหน่งตัวละคร) */
-  const pivotSlot=()=>{for(const k of ['car','ped']){const sl=slots[k];if(sl&&sl.root&&sl.root.visible)return sl;}
-    for(const k in slots){const sl=slots[k];if(sl&&sl.root&&sl.root.visible)return sl;}return null;};
-  const modelBox=()=>{const sl=pivotSlot();if(!sl)return null;sl.root.updateMatrixWorld(true);const bb=new THREE.Box3().setFromObject(sl.root);return bb.isEmpty()?null:bb;};
+  const modelBox=()=>{const b=new THREE.Box3();for(const k of ['car','ped']){const sl=slots[k];if(sl&&sl.root&&sl.root.visible){sl.root.updateMatrixWorld(true);const bb=new THREE.Box3().setFromObject(sl.root);if(!bb.isEmpty())b.union(bb);}}return b.isEmpty()?null:b;};
   const ease=t=>1-Math.pow(1-t,3);
   function cancel(){if(orb.raf){cancelAnimationFrame(orb.raf);orb.raf=0;}}
   function repivot(){
@@ -7392,9 +7163,6 @@ applyUI();
     };
     orb.raf=requestAnimationFrame(step);
   }
-  /* ย้ายจุดหมุนไปกลางโมเดลหลักทันที โดยคงมุม/ระยะกล้องเดิมไว้ (เรียกหลังนำเข้าสกิน/เพิ่ม/ลบโมเดล) */
-  globalThis.__pivotNow=()=>{cancel();const b=modelBox();if(!b)return;
-    const C=b.getCenter(new THREE.Vector3()),sh=C.clone().sub(ctl.target);ctl.target.add(sh);cam.position.add(sh);ctl.update();};
   dom.addEventListener('pointerdown',e=>{
     orb.ptrs.add(e.pointerId);
     if(!orb.on||!ctl.enabled)return;
